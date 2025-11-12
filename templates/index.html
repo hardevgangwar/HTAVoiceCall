@@ -1,0 +1,814 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>HTA Voice Assistant</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.2/socket.io.js"></script>
+  <style>
+    /* -------------------- Reset & Base -------------------- */
+    * {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+    }
+    body {
+    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    min-height: 100vh;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    padding: 20px;
+    }
+
+    /* -------------------- Container -------------------- */
+    .container {
+    width: 800px;
+    height: 680px;
+    background: #fff;
+    border-radius: 20px;
+    box-shadow: 0 20px 40px rgba(0,0,0,0.15);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    }
+
+    /* -------------------- Top Section -------------------- */
+    .top-section {
+    flex: 1 1 60%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-around;
+    padding: 20px;
+    }
+
+    h1 {
+    font-size: 1.8rem;
+    font-weight: 500;
+    text-align: center;
+    color: #333;
+    }
+
+    /* -------------------- Voice Visualizer -------------------- */
+    .voice-visualizer {
+    position: relative;
+    width: 120px;
+    height: 120px;
+    border-radius: 50%;
+    background: #36404a;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    margin: 20px auto;
+    overflow: visible;
+    transition: all 0.4s ease;
+    }
+    .bars {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 40px;
+    height: 35px;
+    }
+    .bars span {
+    display: block;
+    width: 6px;
+    height: 8px;
+    background-color: #31d158;
+    border-radius: 3px;
+    transition: height 0.2s ease;
+    }
+    /* Speaking Animation */
+    .bot-speaking .bars span {
+    animation: barAnimation 1s infinite ease-in-out;
+    }
+    .bot-speaking .bars span:nth-child(1) { animation-delay: 0s; }
+    .bot-speaking .bars span:nth-child(2) { animation-delay: 0.1s; }
+    .bot-speaking .bars span:nth-child(3) { animation-delay: 0.2s; }
+    .bot-speaking .bars span:nth-child(4) { animation-delay: 0.3s; }
+
+    @keyframes barAnimation {
+    0%, 100% { height: 6px; }
+    50% { height: 25px; }
+    }
+
+    /* Outer & Inner Rings */
+    .outer-ring, .inner-ring {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    border-radius: 50%;
+    pointer-events: none;
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.8);
+    transition: opacity 0.3s ease;
+    }
+    .outer-ring {
+    width: 150px;
+    height: 150px;
+    background: rgba(49, 209, 88, 0.3);
+    box-shadow: 0 0 10px 6px rgba(49, 209, 88, 0.5), 0 0 30px 12px rgba(49, 209, 88, 0.4);
+    }
+    .inner-ring {
+    width: 180px;
+    height: 180px;
+    background: rgba(49, 209, 88, 0.2);
+    box-shadow: 0 0 8px 4px rgba(49, 209, 88, 0.4), 0 0 20px 8px rgba(49, 209, 88, 0.3);
+    }
+    .bot-speaking .outer-ring,
+    .bot-speaking .inner-ring {
+    opacity: 1;
+    animation: pulseScaleFade 2s ease-out infinite;
+    }
+    .bot-speaking .inner-ring { animation-delay: 0.6s; }
+
+    @keyframes pulseScaleFade {
+    0% { transform: translate(-50%, -50%) scale(0.8); opacity: 0.7; }
+    100% { transform: translate(-50%, -50%) scale(1.6); opacity: 0; }
+    }
+
+    /* -------------------- Status & Error -------------------- */
+    .status {
+    padding: 10px 15px;
+    border-radius: 10px;
+    font-weight: 500;
+    text-align: center;
+    width: 70%;
+    transition: all 0.3s;
+    }
+
+    .status.active { background: #e2f0d9; color: #2e7d32; border: 1px solid #a5d6a7; }
+    .status.connecting { background: #fff3cd; color: #856404; border: 1px solid #ffeaa7; }
+    .status.listening { background: #cce5ff; color: #004085; border: 1px solid #b3d7ff; }
+    .status.speaking { background: #d1c4e9; color: #4a148c; border: 1px solid #b39ddb; }
+
+    .error {
+    background: #f8d7da;
+    color: #721c24;
+    border: 1px solid #f5c6cb;
+    border-radius: 10px;
+    padding: 10px;
+    margin: 10px 0;
+    display: none;
+    }
+
+    /* -------------------- Audio Visualizer -------------------- */
+    .audio-visualizer {
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    height: 60px;
+    width: 100%;
+    border-radius: 10px;
+    margin-bottom: 15px;
+    overflow: hidden;
+    transition: all 0.3s;
+    }
+    .audio-bar {
+    width: 6px;
+    margin: 0 2px;
+    border-radius: 2px;
+    background: linear-gradient(to top, #667eea, #764ba2);
+    transition: height 0.1s ease;
+    }
+
+    /* -------------------- Buttons -------------------- */
+    .voice-controls {
+    display: flex;
+    justify-content: center;
+    margin-top: 10px;
+    }
+
+    .record-button {
+    padding: 15px 30px;
+    border-radius: 10px;
+    border: none;
+    background: linear-gradient(45deg, #31d158, #22a652);
+    color: white;
+    font-size: 16px;
+    font-weight: bold;
+    cursor: pointer;
+    transition: all 0.3s;
+    box-shadow: 0 8px 20px rgba(49,209,88,0.3);
+    }
+
+    .record-button:hover {
+    transform: scale(1.05);
+    box-shadow: 0 12px 25px rgba(49,209,88,0.4);
+    }
+    .record-button:active {
+    transform: scale(0.95);
+    }
+
+    /* End Button Style */
+    .record-button.end {
+    background: linear-gradient(45deg, #ff6b6b, #ee5a24);
+    box-shadow: 0 8px 20px rgba(255,107,107,0.3);
+    }
+    .record-button.end:hover {
+    box-shadow: 0 12px 25px rgba(255,107,107,0.4);
+    }
+
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="top-section">
+      <h1>🎤 HTA Voice Assistant</h1>
+
+      <div class="voice-visualizer bot-idle" id="voiceVisualizer">
+        <div class="outer-ring"></div>
+        <div class="inner-ring"></div>
+        <div class="bars"><span></span><span></span><span></span><span></span></div>
+      </div>
+
+      <div id="status" class="status active">Status: Active</div>
+      <div id="error" class="error"></div>
+
+      <div class="voice-controls">
+        <button id="chatBtn" class="record-button">Start</button>
+        <button id="pauseBtn" class="record-button" style="display:none; margin-left:10px;">Pause</button>
+      </div>
+
+      <!-- optional conversation area (hidden if not needed) -->
+      <div id="conversation" style="display:none"></div>
+    </div>
+  </div>
+
+<script>
+class VoiceChatbot {
+  constructor() {
+    // State
+    this.socket = null;
+    this.socketInitialized = false;
+    this.audioContext = null;
+    this.isSessionActive = false;
+    this.isRecording = false;
+    this.isBotSpeaking = false;
+    this.activeSources = [];
+    this.sampleRate = 24000;
+    this.mediaStream = null;
+    this.scriptNode = null;
+    this.nextPlayTime = 0;
+    // initial playback latency (may be temporarily increased for the first response)
+    this.playLatency = 0.08;
+
+    // interruption handling
+    this.interrupted = false;
+    this.interruptedTimer = null;
+    this.firstAudioDetected = false;
+
+    // firstResponse: true until the very first TTS playback finishes
+    this.firstResponse = true;
+
+    // Stronger initial buffering/latency for first response to avoid stutter
+    this.firstResponseTargetMs = 300;   // wait ~300ms buffered before first playback
+    this.firstResponseLatency = 0.35;   // schedule first playback ~350ms in future
+
+    // new flag: mark that user clicked Start (only then show "Connecting")
+    this.userInitiatedStart = false;
+
+    // prevent repeated audioContext.resume() calls which can glitch playback
+    this.audioContextResumed = false;
+
+    // audio queue for smoother playback
+    this.audioQueue = [];
+    this.audioQueueTimer = null;
+    // queue settings (minQueueMs used for regular playback)
+    this.minQueueMs = 120; // ms
+    this.playbackLatency = 0.10; // normal safety latency (100ms)
+
+    // UI elements
+    this.initializeElements();
+    this.setupEventListeners();
+  }
+
+  initializeElements() {
+    this.statusEl = document.getElementById('status');
+    this.errorEl = document.getElementById('error');
+    this.chatBtn = document.getElementById('chatBtn');
+    this.pauseBtn = document.getElementById('pauseBtn');
+    this.conversationEl = document.getElementById('conversation');
+    this.voiceVisualizerEl = document.getElementById('voiceVisualizer');
+  }
+
+  setupEventListeners() {
+    // Start / End button:
+    this.chatBtn.addEventListener('click', async () => {
+      // If not active -> start session
+      if (!this.isSessionActive) {
+        this.userInitiatedStart = true;
+        this.updateStatus('Status: Connecting...', 'connecting');
+        this.chatBtn.disabled = true;
+        await this.startSession();
+        return;
+      }
+
+      // If session active -> ALWAYS end session (use Pause to interrupt speaking)
+      await this.endSession();
+    });
+
+    if (this.pauseBtn) {
+      this.pauseBtn.addEventListener('click', async () => {
+        // Pause: stop bot speaking and switch to listening without ending session
+        if (this.isBotSpeaking) {
+          await this.interruptSpeech();
+        } else {
+          await this.startMic();
+          this.updateStatus('🎙️ Listening...', 'listening');
+        }
+      });
+    }
+  }
+
+  // Update status only when it won't interrupt an ongoing bot speaking session.
+  // If the bot is speaking, ignore non-speaking status updates to avoid flicker.
+  safeUpdateStatus(message, cls) {
+    if (this.isBotSpeaking) {
+      // allow 'speaking' status, but ignore other UI flips while speaking
+      if (cls === 'speaking') {
+        this.statusEl.textContent = message;
+        this.statusEl.className = `status ${cls || ''}`;
+      } else {
+        // preserve current speaking UI
+        console.log('safeUpdateStatus: ignored status update during bot speaking:', message);
+      }
+      return;
+    }
+    // not speaking — update normally
+    this.statusEl.textContent = message;
+    this.statusEl.className = `status ${cls || ''}`;
+  }
+
+  _ensureAudioContext() {
+    if (!this.audioContext) {
+      this.audioContext = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: this.sampleRate });
+      this.nextPlayTime = this.audioContext.currentTime + this.playLatency;
+    }
+    // Resume once on first user gesture/session start; repeated resume calls during playback can cause glitches.
+    if (!this.audioContextResumed && this.audioContext.state === 'suspended') {
+      this.audioContext.resume().catch(()=>{}).finally(() => { this.audioContextResumed = true; });
+    }
+  }
+
+  // Add this helper to prime/resume AudioContext and avoid first-play stutter
+  async primeAudioContext() {
+    try {
+      this._ensureAudioContext();
+      if (this.audioContext.state === 'suspended') {
+        await this.audioContext.resume().catch(()=>{});
+      }
+
+      // create a very short silent buffer (20ms) and play it slightly in the future
+      const silenceLen = Math.max(1, Math.floor(this.sampleRate * 0.02));
+      const silentBuf = this.audioContext.createBuffer(1, silenceLen, this.sampleRate);
+      const src = this.audioContext.createBufferSource();
+      src.buffer = silentBuf;
+      src.connect(this.audioContext.destination);
+
+      const when = Math.max(this.audioContext.currentTime + 0.05, (this.nextPlayTime || 0));
+      try { src.start(when); src.stop(when + 0.01); } catch(e){}
+
+      // set a safe nextPlayTime so first real audio has enough headroom
+      this.nextPlayTime = this.audioContext.currentTime + (this.playbackLatency || 0.2);
+
+      // short pause to let audio system prime
+      await new Promise(res => setTimeout(res, 80));
+      console.log('AudioContext primed');
+    } catch (e) {
+      console.warn('primeAudioContext failed', e);
+    }
+  }
+
+  startSession() {
+    return new Promise((resolve) => {
+      if (!this.socket) {
+        this.socket = io({ transports:['polling','websocket'], reconnection:true });
+      }
+      if (this.socketInitialized) { 
+        // if socket already initialized, clear userInitiatedStart to avoid stale state
+        this.userInitiatedStart = false;
+        resolve(); 
+        return; 
+      }
+
+      // do NOT change UI on reconnect attempts — just log
+      this.socket.on('reconnect_attempt', () => console.log('socket reconnect attempt'));
+      this.socket.on('reconnect', (n) => console.log('socket reconnected', n));
+      this.socket.on('reconnect_error', (err) => console.warn('socket reconnect error', err));
+
+      this.socket.on('connect', () => {
+        // Only request start_session when the user explicitly clicked Start.
+        if (this.userInitiatedStart) {
+          console.log('socket connected -> emitting start_session (user initiated)');
+          this.socket.emit('start_session');
+        } else {
+          console.log('socket connected (no user initiation) — not emitting start_session');
+        }
+      });
+
+      this.socket.on('session_ready', async () => {
+        // If bot is currently speaking, ignore session_ready UI updates (prevents flicker)
+        if (this.isBotSpeaking) {
+          console.log('session_ready received but bot is speaking — skipping UI update');
+          this.userInitiatedStart = false;
+          this.socketInitialized = true;
+          resolve();
+          return;
+        }
+
+        this.isSessionActive = true;
+        this.chatBtn.disabled = false;
+        this.chatBtn.textContent = 'End';
+        if (this.pauseBtn) this.pauseBtn.style.display = 'inline-block';
+        this.safeUpdateStatus('Connected - Listening...', 'listening');
+        this._ensureAudioContext();
+
+        // Prime audio context to avoid first-response stutter
+        await this.primeAudioContext();
+
+        await this.startMic();
+        this.socketInitialized = true;
+        this.userInitiatedStart = false;
+        resolve();
+      });
+
+      this.socket.on('disconnect', (reason) => {
+        console.warn('socket disconnected', reason);
+        // don't overwrite speaking state during playback; only update UI if not speaking
+        if (!this.isBotSpeaking) {
+          this.safeUpdateStatus('Disconnected from server', 'disconnected');
+           this.resetUI();
+         } else {
+           console.log('Disconnected while bot speaking — preserving speaking UI until playback ends or user interrupts.');
+         }
+      });
+      
+      // agent audio arrives in base64 PCM16LE chunks
+      this.socket.on('agent_audio', (data) => {
+        if (!data || !data.audio_data) return;
+        // If we've interrupted recently, ignore until resumed
+        if (this.interrupted) {
+          console.log('Ignored agent audio due to interruption');
+          return;
+        }
+        this.streamAudioChunk(data.audio_data);
+      });
+
+      this.socket.on('agent_text', (data) => {
+        if (data?.text) this.addMessage(data.text, 'agent');
+      });
+
+      this.socket.on('session_stopped', () => {
+        this.updateStatus('Session stopped', 'disconnected');
+        this.resetUI();
+      });
+
+      // Optional server ack for interruption/resume (no-op if server does not implement)
+      this.socket.on('server_stopped_tts', () => {
+        console.log('Server acknowledged stop TTS');
+      });
+    });
+  }
+
+  async startMic() {
+    if (this.isRecording) return;
+    try {
+      this._ensureAudioContext();
+      this.mediaStream = await navigator.mediaDevices.getUserMedia({
+        audio: { sampleRate: this.sampleRate, channelCount: 1, echoCancellation: true, noiseSuppression: true }
+      });
+
+      const source = this.audioContext.createMediaStreamSource(this.mediaStream);
+      this.scriptNode = this.audioContext.createScriptProcessor(1024, 1, 1);
+
+      source.connect(this.scriptNode);
+      // do not connect scriptNode to destination to avoid echo; connect for detection only
+      // we still connect to destination to keep the audioContext active in some browsers
+      try { this.scriptNode.connect(this.audioContext.destination); } catch(e){}
+
+      // reset detection flag
+      this.firstAudioDetected = false;
+
+      this.scriptNode.onaudioprocess = (event) => {
+        try {
+          // get input samples (was missing/removed earlier causing ReferenceError)
+          const inputData = event.inputBuffer.getChannelData(0);
+
+          // level detection
+          let max = 0;
+          for (let i = 0; i < inputData.length; i++) {
+            const v = Math.abs(inputData[i]);
+            if (v > max) max = v;
+          }
+
+          // first audible frame cancels interruption and auto-resume
+          const VOICE_THRESHOLD = 0.0025;
+          if (!this.firstAudioDetected && max > VOICE_THRESHOLD) {
+            this.firstAudioDetected = true;
+            if (this.interruptedTimer) { clearTimeout(this.interruptedTimer); this.interruptedTimer = null; }
+            this.interrupted = false;
+            console.log('User voice detected - cleared interruption and continuing recording');
+          }
+
+          if (!this.isRecording) return;
+
+          // encode PCM16LE and send to server as base64
+          const pcm = new Int16Array(inputData.length);
+          for (let i = 0; i < inputData.length; i++) pcm[i] = Math.max(-32768, Math.min(32767, Math.floor(inputData[i] * 32768)));
+
+          const u8 = new Uint8Array(pcm.buffer);
+          // convert to binary string in chunks to avoid stack issues
+          let binary = '';
+          const CHUNK = 8192;
+          for (let i = 0; i < u8.length; i += CHUNK) {
+            const slice = u8.subarray(i, i + CHUNK);
+            binary += String.fromCharCode.apply(null, slice);
+          }
+          const base64 = btoa(binary);
+          try { this.socket && this.socket.emit('audio_data', { audio: base64 }); } catch(e){ console.warn(e); }
+
+        } catch (err) {
+          // Prevent whole app from crashing if audio process errors
+          console.error('onaudioprocess error', err);
+        }
+      };
+
+      this.isRecording = true;
+      // If we started mic because of an interrupt, clear interrupted on first audio or after timeout
+      this.safeUpdateStatus('🎙️ Listening...', 'listening');
+      console.log('Microphone started');
+    } catch (err) {
+      console.error('startMic error', err);
+      this.showError('Microphone access denied');
+    }
+  }
+
+  _decodeBase64Pcm16ToFloat32(base64) {
+    const bin = atob(base64);
+    const len = bin.length;
+    const bytes = new Uint8Array(len);
+    for (let i = 0; i < len; i++) bytes[i] = bin.charCodeAt(i);
+    const samples = new Int16Array(bytes.buffer);
+    const float32 = new Float32Array(samples.length);
+    for (let i = 0; i < samples.length; i++) float32[i] = samples[i] / 32768;
+    return float32;
+  }
+
+  // Replace streamAudioChunk with this enqueue-based implementation
+  streamAudioChunk(base64Audio) {
+    try {
+      // Decode to Float32
+      const float32 = this._decodeBase64Pcm16ToFloat32(base64Audio);
+
+      // enqueue chunk
+      this._enqueueAudioChunk(float32);
+
+    } catch (err) {
+      console.error('streamAudioChunk error', err);
+    }
+  }
+
+  // helper: enqueue incoming float32 chunk and schedule flush
+  _enqueueAudioChunk(float32Array) {
+    if (!this.audioQueue) this.audioQueue = [];
+    this.audioQueue.push(float32Array);
+
+    // compute total buffered milliseconds
+    let totalSamples = 0;
+    for (const a of this.audioQueue) totalSamples += a.length;
+    const totalMs = (totalSamples / this.sampleRate) * 1000;
+
+    // If this is the very first response, require a larger buffer before flushing
+    const targetMs = this.firstResponse ? Math.max(this.firstResponseTargetMs, this.minQueueMs) : this.minQueueMs;
+
+    // if enough buffered audio, flush immediately; else set a short timer to flush soon
+    if (totalMs >= targetMs) {
+      this._flushAudioQueue();
+    } else {
+      if (this.audioQueueTimer) clearTimeout(this.audioQueueTimer);
+      // schedule flush when targetMs reached (use small delay)
+      // schedule a conservative timeout to reach the desired buffered ms
+      this.audioQueueTimer = setTimeout(() => this._flushAudioQueue(), Math.max(40, targetMs));
+    }
+  }
+
+  // helper: concatenate queued chunks, create a single AudioBuffer and schedule playback
+  _flushAudioQueue() {
+    if (!this.audioQueue || this.audioQueue.length === 0) return;
+    // concatenate
+    let totalLen = 0;
+    for (const a of this.audioQueue) totalLen += a.length;
+    const combined = new Float32Array(totalLen);
+    let offset = 0;
+    for (const a of this.audioQueue) {
+      combined.set(a, offset);
+      offset += a.length;
+    }
+    // clear queue & timer
+    this.audioQueue = [];
+    if (this.audioQueueTimer) { clearTimeout(this.audioQueueTimer); this.audioQueueTimer = null; }
+
+    try {
+      this._ensureAudioContext();
+      // We avoid resuming audioContext here (resume should happen once via primeAudioContext/_ensureAudioContext)
+      if (this.audioContext && this.audioContext.state === 'suspended') {
+        console.warn('audioContext suspended when flushing audio; skipping resume to avoid glitches');
+      }
+
+      const buffer = this.audioContext.createBuffer(1, combined.length, this.sampleRate);
+      buffer.getChannelData(0).set(combined);
+
+      const source = this.audioContext.createBufferSource();
+      source.buffer = buffer;
+      source.connect(this.audioContext.destination);
+
+      // track source
+      if (!this.activeSources) this.activeSources = [];
+      this.activeSources.push(source);
+
+      // schedule playback with a small safety latency
+      const currentTime = this.audioContext.currentTime;
+      // For the first response, give a larger safety latency to avoid stutter
+      const latencyForThisPlay = this.firstResponse ? Math.max(this.firstResponseLatency, this.playbackLatency) : this.playbackLatency;
+      if (!this.nextPlayTime || this.nextPlayTime < currentTime + 0.03) this.nextPlayTime = currentTime + latencyForThisPlay;
+      const startAt = this.nextPlayTime;
+      this.nextPlayTime = startAt + buffer.duration;
+
+      // mark speaking state & visualizer (use safeUpdateStatus if you prefer)
+      this.isBotSpeaking = true;
+      setVisualizerSpeaking(true);
+      this.safeUpdateStatus ? this.safeUpdateStatus('AI is speaking...', 'speaking') : this.updateStatus('AI is speaking...', 'speaking');
+
+      source.start(startAt);
+      source.onended = () => {
+        const idx = this.activeSources.indexOf(source);
+        if (idx >= 0) this.activeSources.splice(idx, 1);
+        if (this.activeSources.length === 0) {
+          this.isBotSpeaking = false;
+          setVisualizerSpeaking(false);
+          // after the first response finishes, restore regular latency/queue behavior
+          if (this.firstResponse) {
+            this.firstResponse = false;
+            // restore default values (normal responsive playback)
+            this.minQueueMs = 120;
+            this.playbackLatency = 0.10;
+            // lower the initial buffers so subsequent replies are more responsive
+            this.firstResponseTargetMs = 0;
+            this.firstResponseLatency = this.playbackLatency;
+            console.log('First response completed — restored normal latency for subsequent replies');
+          }
+          if (this.isSessionActive && !this.interrupted) {
+            this.safeUpdateStatus ? this.safeUpdateStatus('Connected - Listening...', 'listening') : this.updateStatus('Connected - Listening...', 'listening');
+            if (!this.isRecording) this.startMic().catch(()=>{});
+          }
+        }
+      };
+    } catch (err) {
+      console.error('_flushAudioQueue error', err);
+    }
+  }
+
+  // User interrupts the bot: stop playback immediately and start listening
+  async interruptSpeech() {
+    try {
+      // indicate we're interrupting so incoming TTS is ignored briefly
+      this.interrupted = true;
+
+      // notify server to stop TTS (server should handle this event and stop sending audio)
+      try { this.socket && this.socket.emit('client_interrupted'); } catch (e) { console.warn(e); }
+
+      // stop all scheduled/playing sources immediately
+      this.activeSources.forEach(src => {
+        try { src.onended = null; src.stop(0); src.disconnect(); } catch(e){/*ignore*/ }
+      });
+      this.activeSources = [];
+
+      // reset scheduling
+      if (this.audioContext) this.nextPlayTime = this.audioContext.currentTime + this.playLatency;
+      else this.nextPlayTime = 0;
+
+      // update UI to listening without showing "Interrupted" label
+      this.isBotSpeaking = false;
+      setVisualizerSpeaking(false);
+      this.safeUpdateStatus('🎙️ Listening...', 'listening');
+
+      // start mic so user can immediately provide new input
+      if (!this.isRecording) await this.startMic();
+
+      // start an auto-resume: if user doesn't speak within N ms, clear interruption so bot audio can continue
+      const AUTO_RESUME_MS = 6000;
+      if (this.interruptedTimer) clearTimeout(this.interruptedTimer);
+      this.interruptedTimer = setTimeout(() => {
+        this.interrupted = false;
+        this.interruptedTimer = null;
+        console.log('Auto-resume: cleared interruption (no user audio detected).');
+        // optionally tell server we resumed
+        try { this.socket && this.socket.emit('client_resume'); } catch(e){}
+      }, AUTO_RESUME_MS);
+
+    } catch (err) {
+      console.error('interruptSpeech error', err);
+    }
+  }
+
+  async endSession() {
+    try {
+      // Tell server to stop
+      try { if (this.socket) this.socket.emit('stop_session'); } catch(e){}
+
+      // Cleanup and reset all client state
+      if (this.socket) {
+        try { this.socket.removeAllListeners && this.socket.removeAllListeners(); } catch(e){}
+        try { this.socket.disconnect && this.socket.disconnect(); } catch(e){}
+        this.socket = null;
+        this.socketInitialized = false;
+      }
+
+      // stop mic
+      if (this.mediaStream) {
+        try { this.mediaStream.getTracks().forEach(t => t.stop()); } catch(e){}
+        this.mediaStream = null;
+      }
+      if (this.scriptNode) {
+        try { this.scriptNode.disconnect(); } catch(e){}
+        this.scriptNode.onaudioprocess = null;
+        this.scriptNode = null;
+      }
+
+      // stop playback sources
+      this.activeSources.forEach(src => {
+        try { src.onended = null; src.stop(0); src.disconnect(); } catch(e){}
+      });
+      this.activeSources = [];
+
+      // close audio context
+      if (this.audioContext) {
+        try { await this.audioContext.close(); } catch(e){}
+        this.audioContext = null;
+      }
+
+      // reset flags and UI
+      this.isSessionActive = false;
+      this.isRecording = false;
+      this.isBotSpeaking = false;
+      this.interrupted = false;
+      if (this.pauseBtn) this.pauseBtn.style.display = 'none';
+      if (this.interruptedTimer) { clearTimeout(this.interruptedTimer); this.interruptedTimer = null; }
+
+      this.nextPlayTime = 0;
+      this.chatBtn.textContent = 'Start';
+      this.chatBtn.disabled = false;
+      this.updateStatus('Status: Active', 'active');
+      setVisualizerSpeaking(false);
+
+      console.log('Session fully ended and client reset.');
+    } catch (err) {
+      console.error('endSession error', err);
+    }
+  }
+
+  addMessage(text, type) {
+    if (!this.conversationEl) return;
+    const p = document.createElement('p');
+    p.innerHTML = `<b>${type === 'agent' ? 'Bot' : 'You'}:</b> ${text}`;
+    this.conversationEl.appendChild(p);
+    this.conversationEl.scrollTop = this.conversationEl.scrollHeight;
+  }
+
+  updateStatus(message, cls) {
+    this.statusEl.textContent = message;
+    this.statusEl.className = `status ${cls || ''}`;
+  }
+
+  showError(msg) {
+    this.errorEl.textContent = msg;
+    this.errorEl.style.display = 'block';
+    setTimeout(()=> this.errorEl.style.display = 'none', 4000);
+  }
+
+  resetUI() {
+    this.isSessionActive = false;
+    this.chatBtn.textContent = 'Start';
+    this.chatBtn.disabled = false;
+    if (this.pauseBtn) this.pauseBtn.style.display = 'none';
+  }
+}
+
+document.addEventListener('DOMContentLoaded', () => new VoiceChatbot());
+
+// Helper to toggle visualizer classes
+function setVisualizerSpeaking(isSpeaking) {
+  const vis = document.getElementById('voiceVisualizer');
+  if (!vis) return;
+  if (isSpeaking) {
+    vis.classList.remove('bot-idle'); vis.classList.add('bot-speaking');
+  } else {
+    vis.classList.remove('bot-speaking'); vis.classList.add('bot-idle');
+  }
+}
+</script>
+</body>
+</html>
